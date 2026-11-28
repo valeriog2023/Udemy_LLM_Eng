@@ -462,7 +462,7 @@ Just some other tokenizers (differen vocabs etc..)
 ### Quantization
 
 Quantization is the process of tuning the level of precision you want to use for the parameters of the NeuroNetworks. <p>
-Let's say each parameter can be definied as a number with a definition from 16bits up to 64bits. the number of bits you
+Let's say each parameter can be definied as a number with a definition from 16bits (or less) up to 64bits. the number of bits you
 use to store the paramter ties to the model precisions and to the amount of space the model takes.
 
 this means you can make a model smaller just by reducing the precision of the paramters. 
@@ -472,6 +472,94 @@ Turns out it's not the same.. dialliing down the precision of the parameter but 
 
 I guess that kinda makes sense..
 
+
+### The model
+Using hugginface you can actually download and run a model locally but also tune it.<p>
+A model in the end is a Neural Network (likely) built with Pytorch that consists of layers.<p>
+The LLAMA model used in the colab notebook (meta-llama/Llama-3.2-1B-Instruct) is made of:
+
+  - There's something called "embedding" - this takes tokens and turns them into 4,096 dimensional vectors. We'll learn more
+    about this in Week 5.
+  - There are then 16 sets of groups of layers (32 for Llama 3.1) called "Decoder layers". 
+    Each Decoder layer contains three types of layer: 
+     - (a) self-attention layers 
+     - (b) multi-layer perceptron (MLP) layers 
+     - (c) batch norm layers.
+  - There is an LM Head layer at the end; this produces the output
+
+You can see the stricture of the model directly from the code (see below).
+
+Overall this is a pipeline that does the following:
+
+encode inputs (embedding layer) --> train neural network (decoder Layers) --> translate back output to token (LM Head) 
+```
+
+#
+# Hugging Face calls CausalLLM, models that generate content.. basically all the models people nowadays refer to as LLM are causal
+#  Here we specify:
+#  - the model
+#  - the quantization configuration (see the colab notebook for this)
+
+# Note here it downloads the full model and then it downscales it
+model = AutoModelForCausalLM.from_pretrained(LLAMA, device_map="auto", quantization_config=quant_config)
+
+model
+-----
+LlamaForCausalLM(
+  (model): LlamaModel(
+    (embed_tokens): Embedding(128256, 2048)   <------------- Embedding with the dimensionality of the layer (in,out)
+    (layers): ModuleList(
+      (0-15): 16 x LlamaDecoderLayer(         <------------- 16 layers
+        (self_attn): LlamaAttention(
+          (q_proj): Linear4bit(in_features=2048, out_features=2048, bias=False)
+          (k_proj): Linear4bit(in_features=2048, out_features=512, bias=False)
+          (v_proj): Linear4bit(in_features=2048, out_features=512, bias=False)
+          (o_proj): Linear4bit(in_features=2048, out_features=2048, bias=False)
+        )
+        (mlp): LlamaMLP(
+          (gate_proj): Linear4bit(in_features=2048, out_features=8192, bias=False)
+          (up_proj): Linear4bit(in_features=2048, out_features=8192, bias=False)
+          (down_proj): Linear4bit(in_features=8192, out_features=2048, bias=False)
+          (act_fn): SiLUActivation()
+        )
+        (input_layernorm): LlamaRMSNorm((2048,), eps=1e-05)
+        (post_attention_layernorm): LlamaRMSNorm((2048,), eps=1e-05)
+      )
+    )
+    (norm): LlamaRMSNorm((2048,), eps=1e-05)
+    (rotary_emb): LlamaRotaryEmbedding()
+  )
+  (lm_head): Linear(in_features=2048, out_features=128256, bias=False)  <------- LM layer
+)
+```
+#### Embedding
+Embedding Layer takes some input made by all the possible input tokens and return it as a set of vector of a specific dimension (2048).<p>
+The input tokens is not the text window; it's litterally the number of tokens that the model has (in this case 128256)<p>
+The tecnique to transform the token is specified by the  **rotary_emb**: `LlamaRotaryEmbedding`
+
+#### The other 16 layers (decode layers)
+
+**Attention Layer**: invented by google; they are split into 4 algorithm that tries to identify, what at each layer they should pay attention to, from the previous layer (above).<p>
+They focus on 4 elements: **query, key, value, output**
+  
+
+**Multilayer Perceptron**: Deep neural network, how the layer above is connected to the layer below; it includes things like gate (filtering what matters), activation function, etc.. Note that here the non linearity is essential to avoid just a result from linear conbination.<p> The non linearity can be given by a simple function like **Rectified Linear Unit (ReLu)** (which is f(x) = x , x> 0 else f(x) = 0) but here we use the **Sigmoid Linear Unit function (SiLu)** see [here](https://docs.pytorch.org/docs/2.15/generated/torch.nn.SiLU.html)
+
+
+**Layer Norm**: This is just used to normalize the results
+
+#### LM Head
+Final layer; it takes the 2k dimension vectors and translates it back to tokens
+
+
+
+## Last week day
+
+This is about using an opensource model to run transcript an audio file into an textual summary..<p> 
+It just shows however the use of standard higging face pipeline libraries.. <p>
+Note that it's split into 2 parts:
+ - change audio into transcription
+ - create a summary of the transcription
 
 
 # List/Links to Colab notebooks
